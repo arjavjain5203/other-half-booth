@@ -1,4 +1,5 @@
-import {encodeInvite,decodeInvite,validateInvite} from './codec.js';
+import {decodeInvite,validateInvite} from './codec.js';
+import {invitationRequest} from './api-client.js';
 const $ = id => document.getElementById(id);
 const state = {left:[],right:[],side:'left',filter:'color',color:'#fffaf2',caption:'',date:new Date().toISOString().slice(0,10),busy:false,facing:'user',stream:null,video:null,position:0};
 const filters={color:'none',mono:'grayscale(1)',warm:'sepia(.4) saturate(.85) contrast(1.06)'};
@@ -21,6 +22,7 @@ function render(){
     const num=document.createElement('span');num.className='frame-index';num.textContent=String(i+1).padStart(2,'0');row.append(num);frames.append(row);
   }
   $('paper').style.setProperty('--paper',state.color);
+  document.querySelectorAll('[data-color]').forEach(b=>b.classList.toggle('selected',b.dataset.color===state.color));
   $('strip-caption').textContent=state.caption||'different places, same us';
   $('strip-date').textContent=new Date(state.date+'T12:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}).toUpperCase();
 }
@@ -76,7 +78,15 @@ async function uploadPhotos(event){
 }
 function payload(){return {v:1,left:state.left,...(state.right.length===4?{right:state.right}:{}),caption:state.caption,color:state.color,date:state.date};}
 async function share(){
-  $('share').disabled=true;try{shareData=payload();const encoded=await encodeInvite(shareData);$('share-link').value=location.origin+location.pathname+'#invite='+encoded;$('share-status').textContent='';$('share-title').textContent=state.right.length===4?'Made together. Keep it forever.':'Your other half is waiting.';$('share-dialog').showModal();}catch(e){status(e.message);}finally{$('share').disabled=false;}
+  $('share').disabled=true;status('Saving your invitation… The photo booth may take a minute to wake up.');
+  try{
+    shareData=payload();
+    const result=await invitationRequest('/api/invitations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(shareData)});
+    const url=new URL(location.pathname,location.origin);url.searchParams.set('s',result.id);
+    $('share-link').value=url.href;$('share-status').textContent='Your invitation is ready. This link works for 7 days.';
+    $('share-title').textContent=state.right.length===4?'Made together. Keep it forever.':'Your other half is waiting.';
+    status('Your short invitation is ready ♡');$('share-dialog').showModal();
+  }catch(e){status(e.message);}finally{$('share').disabled=false;}
 }
 function saveBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 async function download(){
@@ -103,12 +113,19 @@ $('caption').oninput=event=>{state.caption=event.target.value;render();persist()
 $('retry').onclick=()=>{state[state.side]=[];$('result-controls').hidden=true;$('controls').hidden=false;$('session-controls').hidden=true;status('A fresh start for your half.');render();persist();};
 $('help').onclick=()=>$('help-dialog').showModal();$('close-help').onclick=$('help-done').onclick=()=>$('help-dialog').close();$('close-share').onclick=()=>$('share-dialog').close();
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('share-link').value);$('share-status').textContent='Copied. Send a little love ♡';}catch{$('share-link').focus();$('share-link').select();$('share-status').textContent='Select and copy the link above.';}};
-$('native-share').onclick=async()=>{try{if(!navigator.share){$('copy').click();return;}await navigator.share({title:'Your other half ♡',text:'I saved a space for you. Finish our photo strip!',url:$('share-link').value});$('share-status').textContent='A little closer ♡';}catch(e){if(e.name!=='AbortError')$('share-status').textContent='This app could not share the long link. Try copying it, or send the invitation file.';}};
+$('native-share').onclick=async()=>{try{if(!navigator.share){$('copy').click();return;}await navigator.share({title:'Your other half ♡',text:'I saved a space for you. Finish our photo strip!',url:$('share-link').value});$('share-status').textContent='A little closer ♡';}catch(e){if(e.name!=='AbortError')$('share-status').textContent='This app could not share the invitation. Try copying the link instead.';}};
 $('save-invite').onclick=()=>saveBlob(new Blob([JSON.stringify(shareData)],{type:'application/json'}),'for-my-other-half.otherhalf');
 $('open-invite').onclick=()=>$('invite-input').click();$('invite-input').onchange=async event=>{const file=event.target.files?.[0];event.target.value='';if(!file)return;if(file.size>800000){status('This invitation file is too large. Ask for a fresh one.');return;}try{await acceptInvite(JSON.parse(await file.text()));history.replaceState(null,'',location.pathname);}catch(e){status(e.message||'This invitation could not be read.');}};
 window.addEventListener('pagehide',stopCamera);
 render();
 try{
-  const fragment=new URLSearchParams(location.hash.slice(1));if(fragment.has('invite'))await acceptInvite(await decodeInvite(fragment.get('invite')));
+  const shortId=new URLSearchParams(location.search).get('s');
+  const fragment=new URLSearchParams(location.hash.slice(1));
+  if(shortId){
+    if(!/^[A-Za-z0-9_-]{24}$/.test(shortId))throw new Error('This invitation link is incomplete. Ask your person for a new link.');
+    $('start').disabled=true;$('upload').disabled=true;status('Opening your invitation… The photo booth may take a minute to wake up.');
+    try{const result=await invitationRequest('/api/invitations/'+shortId);await acceptInvite(result.invitation);}finally{$('start').disabled=false;$('upload').disabled=false;}
+  }
+  else if(fragment.has('invite'))await acceptInvite(await decodeInvite(fragment.get('invite')));
   else{let saved;try{saved=JSON.parse(sessionStorage.getItem('other-half-draft'));}catch{}if(saved&&saved.left?.length===4){validateInvite({v:1,...saved,right:saved.right?.length===4?saved.right:undefined});Object.assign(state,saved);if(state[state.side]?.length===4)result();else await acceptInvite({v:1,...saved,right:undefined});}}
 }catch(e){status(e.message);}

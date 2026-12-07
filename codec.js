@@ -1,4 +1,4 @@
-// Invitations stay in the URL fragment and are never sent to the hosting server.
+// Shared payload validation, plus compatibility with legacy URL-fragment invitations.
 export function validateInvite(value) {
   if (!value || value.v !== 1 || !Array.isArray(value.left) || value.left.length !== 4) throw new Error('This invitation is incomplete. Ask your person for a new link.');
   const valid = photos => Array.isArray(photos) && photos.length === 4 && photos.every(p => typeof p === 'string' && p.length < 90000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p));
