@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: other-half-api
+    runtime: node
+    plan: free
+    region: singapore
+    repo: https://github.com/arjavjain5203/other-half-booth
+    branch: main
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.22.0
+      - key: NODE_ENV
+        value: production
+      - key: ALLOWED_ORIGINS
+        value: https://other-half-booth-three.vercel.app,https://other-half-booth-arjavjain5203s-projects.vercel.app
+      - key: DATABASE_URL
+        fromDatabase:
+          name: other-half-invitations
+          property: connectionString
+
+databases:
+  - name: other-half-invitations
+    plan: free
+    region: singapore
+    ipAllowList: []
